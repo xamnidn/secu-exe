@@ -1,6 +1,7 @@
-# requirements.txt — SECU v1.3.0
+# SECU v3.0.0 - pinned for reproducible builds
 # Install with: pip install -r requirements.txt
 
-argon2-cffi
-Pillow
-pyperclip
+argon2-cffi==25.1.0
+cryptography==49.0.0
+Pillow==12.2.0
+pyperclip==1.11.0

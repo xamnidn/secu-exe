@@ -23,39 +23,11 @@ FONT_FAMILY = "Segoe UI"
 
 
 class ThemeManager:
-    def __init__(self, config_dir=None):
-        self._config_dir = config_dir
+    def __init__(self):
         self.dark_mode = False
-        self._load()
-
-    def _config_path(self):
-        if self._config_dir:
-            return self._config_dir / "theme.json"
-        return None
-
-    def _load(self):
-        path = self._config_path()
-        if path and path.exists():
-            try:
-                import json
-                data = json.loads(path.read_text())
-                self.dark_mode = data.get("dark_mode", False)
-            except Exception:
-                self.dark_mode = False
-
-    def _save(self):
-        path = self._config_path()
-        if path:
-            try:
-                import json
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(json.dumps({"dark_mode": self.dark_mode}, indent=2))
-            except Exception:
-                pass
 
     def toggle(self):
         self.dark_mode = not self.dark_mode
-        self._save()
 
     def get_bg_main(self):
         return DARK_BG_MAIN if self.dark_mode else BG_MAIN
@@ -94,7 +66,7 @@ class ThemeManager:
         return DARK_BORDER_COLOR if self.dark_mode else "#E5E7EB"
 
     def get_chip_off(self):
-        return "#1F2937" if self.dark_mode else "#E5E7EB"
+        return "#1F2937" if self.dark_mode else "#F3F4F6"
 
     def get_chip_on(self):
         return "#374151" if self.dark_mode else "#E0E7FF"

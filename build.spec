@@ -1,47 +1,28 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""
-PyInstaller build spec for SECU Password Generator v1.3.0
+"""One-file GUI build of SECU v3.0.0 as SECUV3.exe.
 
-Build with:
-    pyinstaller build.spec
-
-Or via auto-py-to-exe:
-    1. Open auto-py-to-exe
-    2. Point Script Location to main.py
-    3. Under "Hidden Imports" add:
-       - argon2
-       - argon2.low_level
-       - _argon2_cffi_bindings
-    4. Under "Additional Files", add:
-       - Source: (path to SECU-Exe folder)
-       - Destination: .
-    5. Set "One File" = False (One Directory mode)
-    6. Set "Console Window" = False
-    7. Convert
+Build (PyInstaller 6.22.3):
+    pyinstaller --clean --noconfirm --distpath "%USERPROFILE%\\Desktop" build.spec
 """
 
-import sys
-from pathlib import Path
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
-from PyInstaller.utils.hooks import collect_all
-
-# ── Force argon2-cffi native extension to be bundled ──────────────────────
-# argon2-cffi ships a C extension (_argon2_cffi_bindings.pyd/.so) that
-# PyInstaller does NOT detect automatically. Without this, the exe will
-# fail with: "please install argon2-cffi".
-try:
-    import argon2
-    ARGON2_DATA, ARGON2_BINS, ARGON2_HIDDEN = collect_all("argon2")
-except ImportError:
-    ARGON2_DATA = ARGON2_BINS = ARGON2_HIDDEN = []
+ARGON2_BINARIES = collect_dynamic_libs("argon2")
+ARGON2_DATAS = collect_data_files("argon2")
 
 a = Analysis(
     ["main.py"],
     pathex=[],
-    binaries=ARGON2_BINS,          # native .pyd/.so files
-    datas=ARGON2_DATA + [("secu.ico", ".")],             # data files
-    hiddenimports=ARGON2_HIDDEN + [
-        "_argon2_cffi_bindings",   # C extension (argon2-cffi 25.x)
+    binaries=ARGON2_BINARIES,
+    datas=ARGON2_DATAS,
+    hiddenimports=[
+        "argon2",
+        "argon2.low_level",
+        "argon2._password_hasher",
+        "_argon2_cffi_bindings",
+        "cryptography",
+        "cryptography.hazmat.primitives.ciphers.aead",
+        "cryptography.hazmat.bindings._rust",
     ],
     hookspath=[],
     hooksconfig={},
@@ -63,8 +44,10 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    exclude_binaries=True,
-    name="secu",
+    a.binaries,
+    a.datas,
+    [],
+    name="SECUV3",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -78,14 +61,4 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon="secu.ico",
-)
-
-coll = COLLECT(
-    exe,
-    a.binaries,
-    a.datas,
-    strip=False,
-    upx=False,
-    upx_exclude=[],
-    name="secu",
 )

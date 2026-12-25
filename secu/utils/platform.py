@@ -1,5 +1,4 @@
 import secrets
-import tkinter as tk
 
 try:
     import pyperclip
@@ -10,7 +9,7 @@ except ImportError:
 
 class ClipboardManager:
     @staticmethod
-    def copy(root: tk.Tk, text: str):
+    def copy(root, text: str):
         if HAS_CLIP:
             pyperclip.copy(text)
         else:
@@ -19,6 +18,6 @@ class ClipboardManager:
             root.update()
 
     @staticmethod
-    def overwrite(root: tk.Tk):
+    def overwrite(root):
         noise = secrets.token_urlsafe(48)
         ClipboardManager.copy(root, noise)

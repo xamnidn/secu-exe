@@ -18,6 +18,8 @@ Thumbs.db
 
 # Config
 secu/device.json
+secu/device.key
+*.secubackup
 
 # Environment
 .env

@@ -1,106 +1,85 @@
 """
 tests/test_salt_construction.py
-================================
-Tests for service salt format — the foundation of SECU's determinism.
+===============================
+Salt format is the foundation of SECU's determinism.
 
-Salt format:
-  Portable mode:      "{VERSION_TAG}::{service_lower}:{version}"
-  Device-bound mode:  "{VERSION_TAG}:{device_id}:{service_lower}:{version}"
+v2:     argon2id$v=19$m=65536,t=3,p=4:{device}:{service}:{version}
+legacy: v1.3.0:{device}:{service}:{version}
 
-If salt format changes, ALL existing passwords change.
-These tests are the canary in the coal mine.
+These tests call the real build_salt(), not a copy of it, so a change in
+production code cannot pass unnoticed.
 """
 
 import pytest
 
+from secu.core.crypto_engine import PROFILE_LEGACY, PROFILE_V2, build_salt
 from secu.utils.normalizer import ServiceNormalizer
 
-VERSION_TAG = "v1.3.0"
-
-
-def build_salt(service, version, device_id="", device_bind=False):
-    """Mirror of the salt construction logic in main_view.generate_logic()."""
-    device_component = device_id if device_bind else ""
-    normalized = ServiceNormalizer.normalize(service)
-    return f"{VERSION_TAG}:{device_component}:{normalized}:{version}"
-
-
-# ── Salt Format ───────────────────────────────────────────────────────────────
 
 class TestSaltFormat:
-    """Validate salt format for both portable and device-bound modes."""
-
     def test_portable_salt_format(self):
-        """Portable mode: device_component is empty string."""
-        salt = build_salt("google.com", 1, device_bind=False)
-        assert salt == "v1.3.0::google.com:1"
+        assert build_salt("google.com", 1) == f"{PROFILE_V2}::google.com:1"
 
     def test_device_bound_salt_format(self):
-        """Device-bound: device_id is included in salt."""
-        salt = build_salt("google.com", 1, device_id="abc123", device_bind=True)
-        assert salt == "v1.3.0:abc123:google.com:1"
+        tag = "abc123"
+        assert build_salt("google.com", 1, tag) == f"{PROFILE_V2}:{tag}:google.com:1"
 
     def test_version_tag_present(self):
-        """Salt must always start with VERSION_TAG."""
-        salt = build_salt("github.com", 1)
-        assert salt.startswith(VERSION_TAG)
+        assert build_salt("github.com", 1).startswith(PROFILE_V2)
 
-    def test_service_lowercased(self):
-        """Service name must be lowercased for cross-platform consistency."""
-        salt_lower = build_salt("google.com", 1)
-        salt_upper = build_salt("GOOGLE.COM", 1)
-        salt_mixed = build_salt("Google.Com", 1)
-        assert salt_lower == salt_upper == salt_mixed, (
-            "Service name must be case-insensitive"
-        )
+    def test_legacy_prefix(self):
+        assert build_salt("google.com", 1, legacy=True) == f"{PROFILE_LEGACY}::google.com:1"
+
+    def test_service_lowercased_by_normalizer(self):
+        lower = build_salt(ServiceNormalizer.normalize("google.com"), 1)
+        upper = build_salt(ServiceNormalizer.normalize("GOOGLE.COM"), 1)
+        mixed = build_salt(ServiceNormalizer.normalize("Google.Com"), 1)
+        assert lower == upper == mixed
 
     def test_rotation_version_changes_salt(self):
-        """Different version numbers must produce different salts."""
-        salt_v1 = build_salt("google.com", 1)
-        salt_v2 = build_salt("google.com", 2)
-        assert salt_v1 != salt_v2
+        assert build_salt("google.com", 1) != build_salt("google.com", 2)
 
     def test_different_services_different_salts(self):
-        """Different services must produce different salts."""
-        salt_google = build_salt("google.com", 1)
-        salt_github = build_salt("github.com", 1)
-        assert salt_google != salt_github
+        assert build_salt("google.com", 1) != build_salt("github.com", 1)
 
     def test_portable_vs_device_bound_different(self):
-        """Portable and device-bound must produce different salts."""
-        salt_portable = build_salt("google.com", 1, device_bind=False)
-        salt_bound    = build_salt("google.com", 1,
-                                   device_id="abc123", device_bind=True)
-        assert salt_portable != salt_bound
+        assert build_salt("google.com", 1) != build_salt("google.com", 1, "abc123")
 
+    def test_v2_and_legacy_differ(self):
+        assert build_salt("google.com", 1) != build_salt("google.com", 1, legacy=True)
 
-# ── Salt Determinism ──────────────────────────────────────────────────────────
 
 class TestSaltDeterminism:
-    """Same inputs must always produce the same salt."""
-
     def test_same_inputs_same_salt(self):
-        """Identical inputs produce identical salt — foundation of determinism."""
-        salt1 = build_salt("google.com", 1, device_id="dev1", device_bind=True)
-        salt2 = build_salt("google.com", 1, device_id="dev1", device_bind=True)
-        assert salt1 == salt2
+        a = build_salt("google.com", 1, "dev1")
+        b = build_salt("google.com", 1, "dev1")
+        assert a == b
 
-    def test_salt_is_string(self):
-        """Salt must be a plain UTF-8 encodable string."""
+    def test_salt_is_utf8_encodable(self):
         salt = build_salt("google.com", 1)
         assert isinstance(salt, str)
-        # Must be encodable for argon2
-        encoded = salt.encode("utf-8")
-        assert len(encoded) > 0
+        assert len(salt.encode("utf-8")) > 0
 
-    def test_version_tag_consistency(self):
-        """
-        VERSION_TAG in salt ties passwords to a specific app version.
-        Changing VERSION_TAG intentionally invalidates all existing passwords.
-        This test documents the current expected tag — update only with
-        a deliberate version bump.
-        """
-        assert VERSION_TAG == "v1.3.0", (
-            "VERSION_TAG has changed. All existing passwords are now invalid. "
-            "Ensure users are notified before releasing this change."
+
+class TestNormalizerFeedsSalt:
+    """The normalizer and the salt builder must agree on what a service is."""
+
+    def test_colon_is_rejected_before_salt(self):
+        with pytest.raises(ValueError):
+            ServiceNormalizer.normalize("my:bank")
+
+    def test_whitespace_only_is_rejected(self):
+        with pytest.raises(ValueError):
+            ServiceNormalizer.normalize("   ")
+
+    def test_control_char_rejected(self):
+        with pytest.raises(ValueError):
+            ServiceNormalizer.normalize("a\x00b")
+
+    def test_nfc_normalization_is_cross_platform(self):
+        composed = "caf\u00e9"
+        decomposed = "cafe\u0301"
+        assert (
+            ServiceNormalizer.normalize(composed)
+            == ServiceNormalizer.normalize(decomposed)
         )

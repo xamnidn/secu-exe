@@ -1,28 +1,36 @@
 import tkinter as tk
-from secu.core.config_manager import ConfigManager
-from secu.ui.theme import *
+from tkinter import messagebox
+
+from secu.core.config_manager import ConfigError, ConfigManager
+from secu.core.vault import SealError
+from secu.ui.theme import FONT_FAMILY, ThemeManager
 from secu.ui.assets import load_favicon
 from secu.ui.views.main_view import MainView
 from secu.ui.views.help_view import HelpView
 from secu.ui.views.about_view import AboutView
-from secu.utils.path import get_config_dir
 
 
 class SecuApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("SECU Password Generator")
+        self.root.title("SECU")
         self.root.geometry("540x690")
-        self.root.minsize(540, 690)
-        self.root.resizable(True, True)
+        self.root.resizable(False, False)
 
-        self.theme = ThemeManager(config_dir=get_config_dir())
+        self.theme = ThemeManager()
         self._menu_win = None
 
-        self.config_manager = ConfigManager()
-        self.device_id = self.config_manager.get_device_id()
+        self.config_manager = None
+        self.device_id = ""
+        try:
+            self.config_manager = ConfigManager()
+            self.device_id = self.config_manager.get_device_id()
+        except (ConfigError, SealError) as exc:
+            # Do not crash on startup: portable mode still works without a tag.
+            messagebox.showerror("Device Tag Unavailable", str(exc))
 
         self.favicon_window, self.favicon_header = load_favicon(root)
+        self._bind_close()
 
         self.root.configure(bg=self.theme.get_bg_main())
 
@@ -51,14 +59,26 @@ class SecuApp:
         view = self.views[name]
         view.pack(fill="both", expand=True)
         if name == "main":
-            self.root.title("SECU Password Generator")
+            self.root.title("SECU")
         elif name == "help":
-            self.root.title("Help — SECU Password Generator")
+            self.root.title("Help — SECU")
         elif name == "about":
-            self.root.title("About — SECU Password Generator")
+            self.root.title("About — SECU")
 
     def go_back(self):
         self.show_view("main")
+
+    def _bind_close(self):
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _on_close(self):
+        """Clear secrets before the window disappears."""
+        try:
+            main = self.views.get("main")
+            if main is not None:
+                main.force_clear()
+        finally:
+            self.root.destroy()
 
     def toggle_dark_mode(self):
         self.theme.toggle()

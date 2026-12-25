@@ -1,72 +1,101 @@
-# CHANGELOG -- SECU v1.3.0 Patch
+# CHANGELOG — SECU
 
-### Fixed
-- Removed adaptive memory cost (`_get_adaptive_memory_cost`) to ensure portable
-  mode produces identical passwords on all platforms regardless of available RAM.
-  Android (which uses Linux kernel) could previously generate different passwords
-  than Windows/macOS due to lower MemAvailable values triggering a reduced
-  memory cost parameter.
-- Raised `ARGON2_MEMORY_COST_MIN` from 32768 to 65536 (32 MB → 64 MB) to meet
-  OWASP hard minimum for Argon2id.
+## v3.0.0 — code quality, hardening, documentation, and reproducible build
 
-### Changed
-- `_get_adaptive_memory_cost()` now returns a fixed 65536 KB (64 MB) instead of
-  sampling `/proc/meminfo` on Linux/Android. This guarantees deterministic output
-  in portable mode across all platforms.
+No cryptographic profile change: derived passwords are identical to v2.0.0
+(same `argon2id$v=19$m=65536,t=3,p=4` salt profile and golden vectors).
 
-## New Files
+### Security and stability (v2.0.0 hardening included)
 
-### `secu/utils/normalizer.py`
-- **Purpose:** Cross-cutting utility for deterministic service name normalization.
-- **Contents:**
-  - `ServiceNormalizer` class with `DELIMITER = ':'` constant.
-  - `normalize(raw: str) -> str`: applies strip, Unicode NFC, lowercase, control-character rejection, and delimiter rejection.
-  - `preview(raw: str) -> str`: safe wrapper that returns an empty string instead of raising exceptions (for UI live preview).
-- **Rationale:** Ensures identical inputs produce identical salts across all platforms, preventing subtle Unicode or whitespace differences from breaking password determinism.
+- Backup: reject empty/cancelled master on export/import; reject common
+  master on export; `import-backup` writes `device.json.bak` before replacing
+  the tag; export/import require canonical lowercase 64-hex tags.
+- Config storage: `device.json` corruption or unreadable legacy tags raise
+  `ConfigError` and are preserved; atomic writes with fsync, lock directory,
+  exclusive `device.key` creation, strict base64 validation, and I/O errors
+  wrapped as `ConfigError`.
+- CLI: `--version` bounded 1-999, `--length` 8-128, cancelled prompts treated
+  as errors, startup and export validate the master password.
+- Core: reject non-positive/oversized lengths and all-off character classes;
+  wrap missing `argon2` as `RuntimeError`.
+- Input handling: reject all Unicode category `C` characters in service names;
+  common-password check is lowercase/casefold and includes `Passw0rd!`.
+  Combined non-ASCII and leading/trailing-space warnings.
+- GUI: all-off character classes are rejected; entropy label uses the
+  generation-time charset snapshot; advanced overlay guards animation state;
+  worker catches `Exception` only; startup catches config/seal errors and
+  falls back to portable mode.
 
-## Modified Files
+### Code quality
 
-### `secu/utils/__init__.py`
-- **Change:** Added `from .normalizer import ServiceNormalizer`.
-- **Rationale:** Exposes the normalizer through the package namespace so `main_view.py` can import it cleanly.
+- Split `main_view.py` into `AdvancedPanel`, `GenerationController`, and
+  `ClipboardController`; UI views only wire widgets and dialogs.
+- Added controller unit tests with fake scheduler/clipboard; added headless
+  CLI test proving `tkinter` is not imported on the CLI path.
+- Replaced wildcard theme imports with explicit imports; removed unused
+  `VERSION_TAG` and dead `_pick` parameter (output-compatible).
+- `main.py` lazy-imports Tk only for the GUI path; DPI setup runs only there.
+- Pinned runtime dependencies in `pyproject.toml` to match `requirements.txt`;
+  added pinned `test` and `build` optional extras.
+- Single canonical one-file spec `build.spec` (removed outdated
+  `SECU_V2.spec`), correct `_argon2_cffi_bindings` hidden import, output
+  `SECUV3.exe`.
+- Updated README, THREAT_MODEL, help/About views, `docs/help.md`, and this
+  changelog for actual v3 behavior and limits.
 
-### `secu/core/crypto_engine.py`
-- **Changes:**
-   - Replaced hardcoded `ARGON2_MEMORY_COST = 65536` with three constants: `ARGON2_MEMORY_COST_DEFAULT` (65536), `ARGON2_MEMORY_COST_MIN` (32768), and `ARGON2_MEMORY_COST_MAX` (65536).
-   - Added `_get_adaptive_memory_cost() -> int` function that reads `/proc/meminfo` on Linux to determine available RAM, then uses 1/8 of that value, clamped to [32 MB, 64 MB].
-  - Updated `derive_password()` to call `_get_adaptive_memory_cost()` for the `memory_cost` parameter.
-- **Rationale:** Prevents out-of-memory crashes on low-end devices (e.g., 2 GB RAM VMs) while preserving OWASP-recommended 64 MB on systems with sufficient memory.
-- **Fallback:** Windows and macOS systems without `/proc/meminfo` silently use the default 64 MB.
+### Tests
 
-### `secu/ui/views/main_view.py`
-- **Changes:**
-  - Added import: `from secu.utils.normalizer import ServiceNormalizer`.
-  - Added `self._service_var = tk.StringVar(value=self.PLACEHOLDER_SERVICE)` to track service input.
-  - Wired `textvariable=self._service_var` into `entry_service`.
-  - Added `self._preview_label` (tk.Label) below the service entry field to display the normalized form in real time.
-  - Added `_update_preview(self, *args)` method, bound via `trace_add("write", ...)` to update the preview label dynamically.
-  - Modified `generate_logic()`:
-    - Replaced raw `service.strip()` with `ServiceNormalizer.normalize(raw_service)`.
-    - Added `try/except (TypeError, ValueError)` block that shows a `messagebox.showwarning` dialog if the service name contains invalid characters (e.g., `:`) or is empty.
-    - Salt is now built from the normalized `service_name` instead of raw input.
-  - Updated `apply_theme()` to theme the new `_preview_label`.
-- **Rationale:** Blocks salt injection attacks via the `:` delimiter and gives users immediate visual feedback on how their input will be normalized, reducing human error.
+- 142 tests pass (`python -m pytest -q`), including 23 new tests covering
+  generation validation/controller, clipboard/timer controller, combined
+  master warnings, and headless CLI import.
 
-### `secu/ui/views/help_view.py`
-- **Changes:**
-  - Appended a new "CLIPBOARD SECURITY" section to `HELP_TEXT`.
-  - The section explains:
-    - SECU's built-in 10-second auto-clear and random-data overwrite.
-    - OS-level risks: Windows Clipboard History, macOS Universal Clipboard, third-party managers (Ditto, CopyQ, Klipper, GPaste).
-    - Additional risks from screenshot tools, screen recorders, and keyloggers.
-    - Actionable recommendations: disable OS clipboard history, avoid third-party managers, lock screen after use, use full-disk encryption.
-- **Rationale:** Transparency about the limits of application-level clipboard security. Empowers users to take additional OS-level precautions.
+## v2.0.0
 
-## Testing Checklist
+### Breaking change: derived passwords differ from v1.3.0
 
-- [ ] Normalization: `' Google.COM ' -> 'google.com'`
-- [ ] Unicode NFC: composed characters normalize identically on Windows and Linux.
-- [ ] Rejection: `'my:bank'` triggers an error dialog before generation.
-- [ ] Adaptive memory: on a 2 GB RAM VM, memory cost should be ~32 MB; on 16 GB, it should be 64 MB.
-- [ ] Help view: the clipboard disclaimer renders correctly in the UI.
-- [ ] Determinism: identical inputs on different OSes produce identical passwords.
+The salt format changed and character classes are now enforced. Passwords
+created with SECU <= 1.3.0 are NOT reproduced by the default v2 profile.
+Run `python main.py legacy --service <name>` to regenerate an old password,
+then rotate to the new profile. The legacy profile keeps the old
+salt format and skips class enforcement, but uses a fixed 64 MiB memory cost:
+it reproduces v1.3.0 output only where v1.3.0 also used 64 MiB (always on
+Windows/macOS, and on Linux with ≥ 512 MiB free RAM).
+
+Reason: v1.3.0 adjusted the Argon2 memory cost from available RAM. Two machines
+with different free memory derived different passwords from identical inputs,
+which silently broke the "portable, same password everywhere" promise. The
+memory cost is now a fixed constant.
+
+### New files
+
+- `secu/core/vault.py`: AES-256-GCM `seal`/`open_sealed` with versioned magic
+  header, Argon2id `derive_key()`, DPAPI wrappers with correct 64-bit
+  `argtypes`.
+- `secu/core/backup.py`: encrypted device-tag backup
+  (`SECUBK1 + salt(16) + AES-256-GCM sealed tag`).
+- `secu/utils/master_pass.py`: `assess_master()` rejects common passwords and
+  warns on weak/non-ASCII masters; master is never normalized.
+- `tests/vectors/kdf_v2.json`: golden KDF vectors including one legacy vector.
+- `docs/THREAT_MODEL.md`: protections, non-protections, and residual risks.
+
+### Modified files
+
+- `secu/core/crypto_engine.py`: fixed 64 MiB memory cost, `PROFILE_V2` and
+  `PROFILE_LEGACY`, single `build_salt()`, deterministic class enforcement,
+  legacy mode skips enforcement to preserve old output.
+- `secu/core/config_manager.py`: sealed device tag, DPAPI-wrapped key, legacy
+  plaintext migration, removed `sha256(home)` fallback.
+- `secu/utils/normalizer.py`: rejects empty results and control characters.
+- `secu/ui/views/main_view.py`: Tk values read on main thread, queue-based
+  result poller with generation id, master assessment before derivation,
+  readable entropy.
+- `secu/ui/app.py`: clear clipboard/output on close; device-tag failure shows
+  an error instead of crashing.
+- `main.py`: corrected DPI call (`shcore.SetProcessDpiAwareness`).
+- Documentation: README, help view, About view corrected (no auto-copy claim,
+  fixed memory value, legacy and AES scope documented).
+
+### Build (v2.0.0)
+
+- `requirements.txt` pinned.
+- `SECU_V2.spec`: one-file GUI build `SECU_V2.exe` with PyInstaller 6.22.3.

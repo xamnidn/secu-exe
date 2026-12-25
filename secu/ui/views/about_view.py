@@ -4,13 +4,20 @@ from .base_view import BaseView
 
 
 class AboutView(BaseView):
-    VERSION = "v1.3.0"
-    ABOUT_DETAILS = """Key Derivation
-Argon2id · time cost 3 · memory 64 MB · parallelism 4
-Output length 32 bytes · OWASP Interactive Login recommendation
+    VERSION = "v3.0.0"
+    ABOUT_DETAILS = """
+Key Derivation
+Argon2id · time cost 3 · memory 64 MiB · parallelism 4
+Output length 32 bytes · fixed, versioned salt profile
+v3.0.0 keeps the v2.0.0 profile byte for byte
+Above minimum OWASP Argon2id settings
+
+Local Data
+Device tag sealed with AES-256-GCM · key wrapped with DPAPI
+Encrypted device-tag backup from the command line
 
 Runtime
-Python 3 · Tkinter · argon2-cffi · pyperclip (optional)
+Python 3 · Tkinter · argon2-cffi · cryptography · pyperclip
 
 License
 MIT License · Free for personal and commercial use
@@ -18,7 +25,8 @@ MIT License · Free for personal and commercial use
 More information:
 • secu.my.id
 
-© SECU Project 2026"""
+© SECU Project 2026
+"""
 
     def __init__(self, parent, app):
         super().__init__(parent, app)

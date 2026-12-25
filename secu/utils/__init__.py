@@ -1,8 +1,4 @@
-# secu/utils/__init__.py
-# CORRECTED — SECU v1.3.0
-# Copy this file directly into: secu/utils/__init__.py
-# Replaces the previous version which was missing the ServiceNormalizer export.
-
 from .normalizer import ServiceNormalizer
+from .master_pass import assess_master, master_entropy
 
-__all__ = ["ServiceNormalizer"]
+__all__ = ["ServiceNormalizer", "assess_master", "master_entropy"]
